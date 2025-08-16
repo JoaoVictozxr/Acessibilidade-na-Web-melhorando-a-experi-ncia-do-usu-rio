@@ -1,0 +1,589 @@
+# Create an accessible static website project and zip it for the user.
+import os, textwrap, json, zipfile, io, pathlib
+
+base = "/mnt/data/a11y-web-accessibility-project"
+assets = os.path.join(base, "assets")
+os.makedirs(assets, exist_ok=True)
+
+# Shared content
+logo_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title desc">
+  <title id="title">Logotipo: Acesso para Todos</title>
+  <desc id="desc">Um círculo com ícone de pessoa com braços abertos, simbolizando acessibilidade.</desc>
+  <circle cx="80" cy="80" r="76" fill="currentColor" opacity=".12"/>
+  <path d="M80 30a10 10 0 110 20 10 10 0 010-20zm-40 28a6 6 0 016-6h68a6 6 0 010 12h-26v56h14a6 6 0 010 12H58a6 6 0 010-12h14V64H46a6 6 0 01-6-6z" fill="currentColor"/>
+</svg>
+"""
+
+styles_css = """
+/* Base styles with strong defaults for accessibility */
+:root{
+  --bg: #ffffff;
+  --fg: #121212;
+  --muted: #444;
+  --brand: #1f6feb;
+  --brand-contrast: #ffffff;
+  --surface: #f6f8fa;
+  --focus: #ffab00;
+  --link: #0b6bcb;
+  --link-visited: #6f42c1;
+  --spacing: 1rem;
+  --radius: 14px;
+  --maxw: 1100px;
+  --font-size: 18px;
+  --line-height: 1.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0f14;
+    --fg: #e6edf3;
+    --muted: #a1a1aa;
+    --surface: #111827;
+    --link: #8ab4ff;
+    --link-visited: #c58af9;
+  }
+}
+
+[data-contrast="high"]{
+  --bg: #000;
+  --fg: #fff;
+  --muted: #e5e5e5;
+  --surface: #000;
+  --link: #fff;
+  --link-visited: #ff0;
+  --focus: #0ff;
+}
+
+html{scroll-behavior:smooth;}
+body{
+  margin:0;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+  font-size: var(--font-size);
+  line-height: var(--line-height);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+a{ color: var(--link); }
+a:visited{ color: var(--link-visited); }
+a:hover, a:focus{ text-decoration-thickness: .2rem; }
+
+/* Focus always visible */
+:focus{
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+:focus-visible{
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Never remove focus outlines */
+*:where(:not(:focus-visible)){ /* no-op for browsers supporting :focus-visible */ }
+
+.container{ max-width: var(--maxw); margin: 0 auto; padding: 0 1rem; }
+
+.skip-link{
+  position: absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden;
+}
+.skip-link:focus{ position: static; width:auto; height:auto; display:inline-block; padding:.5rem 1rem; background: var(--focus); color:#000; border-radius: .5rem; }
+
+header{
+  background: var(--surface);
+  position: sticky; top:0; z-index: 100;
+  box-shadow: 0 2px 10px rgba(0,0,0,.08);
+}
+.nav{
+  display:flex; align-items:center; gap:1rem; padding: .75rem 0;
+}
+.nav a, .nav button{
+  background: transparent; border: 0; cursor: pointer;
+  font: inherit; color: inherit;
+}
+.brand{
+  display:flex; align-items:center; gap:.5rem; text-decoration: none; color: inherit;
+}
+.brand svg{ width: 28px; height: 28px; }
+nav ul{ list-style:none; display:flex; gap:.75rem; padding:0; margin:0; flex-wrap: wrap;}
+nav a{ text-decoration:none; padding:.5rem .75rem; border-radius:.75rem; }
+nav a[aria-current="page"]{ background: var(--brand); color: var(--brand-contrast); }
+
+.tools{ margin-left:auto; display:flex; gap:.5rem; align-items:center; flex-wrap: wrap;}
+.tools button, .tools .switch{
+  padding:.5rem .75rem; border-radius:.75rem; border:1px solid #0000; background: var(--surface);
+}
+.tools .switch{ display:inline-flex; align-items:center; gap:.5rem; }
+
+main{ padding: 2rem 0; }
+.hero{
+  display:grid; grid-template-columns: 1.1fr .9fr; gap: 2rem; align-items:center;
+}
+.hero h1{ font-size: clamp(1.8rem, 4vw, 3rem); line-height:1.1; margin:.5rem 0 1rem }
+.hero p{ font-size: 1.1rem; color: var(--muted); }
+
+.card{
+  background: var(--surface); border-radius: var(--radius);
+  padding: 1rem; box-shadow: 0 6px 24px rgba(0,0,0,.06);
+}
+
+.grid{ display:grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+
+footer{ border-top:1px solid rgba(0,0,0,.08); padding:2rem 0; color: var(--muted); }
+
+/* Components */
+.accordion button{
+  width:100%; text-align:left; padding:1rem; border-radius: .75rem; border:1px solid rgba(0,0,0,.1);
+  background: var(--surface);
+}
+.accordion button[aria-expanded="true"]{ background: rgba(31,111,235,.15); }
+.accordion .panel{ padding:0 1rem 1rem; display:none; }
+.accordion .panel[data-open="true"]{ display:block; }
+
+.tabs{ display:flex; gap:.5rem; flex-wrap: wrap; }
+.tabs [role="tab"]{ padding:.5rem .75rem; border-radius: .75rem; border: 1px solid rgba(0,0,0,.12); }
+.tabs [role="tab"][aria-selected="true"]{ background: var(--brand); color: var(--brand-contrast); }
+.tab-panels > section{ display:none; }
+.tab-panels > section[aria-hidden="false"]{ display:block; }
+
+.modal-backdrop{
+  position:fixed; inset:0; background: rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; padding: 1rem;
+}
+.modal[open]{ display:block; }
+.modal{
+  background: var(--bg); color: var(--fg); border:0; border-radius: var(--radius);
+  max-width: 640px; width: 100%; padding: 1rem;
+}
+
+kbd{ border:1px solid rgba(0,0,0,.2); padding:.1rem .35rem; border-radius:.25rem; background: var(--surface); }
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+"""
+
+script_js = """
+// Helper: persist preferences
+const prefs = {
+  load() {
+    try { return JSON.parse(localStorage.getItem('a11y-prefs')) || {}; } catch { return {}; }
+  },
+  save(obj) { localStorage.setItem('a11y-prefs', JSON.stringify(obj)); }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  const state = Object.assign({ contrast: 'normal', fontScale: 1, dyslexic: false }, prefs.load());
+
+  // Apply persisted prefs
+  if(state.contrast === 'high') document.documentElement.setAttribute('data-contrast','high');
+  document.documentElement.style.setProperty('--font-size', `${18 * state.fontScale}px`);
+  if(state.dyslexic){ document.body.classList.add('dyslexic'); }
+
+  // Toolbar controls
+  const btnContrast = document.getElementById('btn-contrast');
+  const btnFontPlus = document.getElementById('btn-font-plus');
+  const btnFontMinus = document.getElementById('btn-font-minus');
+  const btnDyslexic = document.getElementById('btn-dyslexic');
+
+  btnContrast?.addEventListener('click', () => {
+    const isHigh = document.documentElement.toggleAttribute('data-contrast');
+    state.contrast = isHigh ? 'high' : 'normal';
+    prefs.save(state);
+  });
+
+  btnFontPlus?.addEventListener('click', () => {
+    state.fontScale = Math.min(1.6, +(state.fontScale + 0.1).toFixed(2));
+    document.documentElement.style.setProperty('--font-size', `${18 * state.fontScale}px`);
+    prefs.save(state);
+  });
+  btnFontMinus?.addEventListener('click', () => {
+    state.fontScale = Math.max(0.8, +(state.fontScale - 0.1).toFixed(2));
+    document.documentElement.style.setProperty('--font-size', `${18 * state.fontScale}px`);
+    prefs.save(state);
+  });
+
+  btnDyslexic?.addEventListener('click', () => {
+    state.dyslexic = !state.dyslexic;
+    document.body.classList.toggle('dyslexic', state.dyslexic);
+    prefs.save(state);
+  });
+
+  // Accessible Accordion
+  document.querySelectorAll('.accordion').forEach(acc => {
+    const triggers = acc.querySelectorAll('button[aria-controls]');
+    triggers.forEach(btn => {
+      const panel = document.getElementById(btn.getAttribute('aria-controls'));
+      btn.addEventListener('click', () => {
+        const expanded = btn.getAttribute('aria-expanded') === 'true';
+        btn.setAttribute('aria-expanded', String(!expanded));
+        panel.dataset.open = String(!expanded);
+      });
+      btn.addEventListener('keydown', (e) => {
+        if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+          e.preventDefault();
+          const dir = e.key === 'ArrowDown' ? 1 : -1;
+          const current = Array.from(triggers).indexOf(e.currentTarget);
+          const next = (current + dir + triggers.length) % triggers.length;
+          triggers[next].focus();
+        }
+      });
+    });
+  });
+
+  // Accessible Tabs
+  document.querySelectorAll('[role="tablist"]').forEach(list => {
+    const tabs = list.querySelectorAll('[role="tab"]');
+    const panels = document.getElementById(list.getAttribute('aria-controls')).children;
+    function activate(index){
+      tabs.forEach((t,i)=>{
+        const selected = i===index;
+        t.setAttribute('aria-selected', String(selected));
+        t.tabIndex = selected ? 0 : -1;
+        panels[i].setAttribute('aria-hidden', String(!selected));
+      });
+      tabs[index].focus();
+    }
+    tabs.forEach((tab,i)=>{
+      tab.addEventListener('click', ()=> activate(i));
+      tab.addEventListener('keydown', (e)=>{
+        const keys = {ArrowRight:1, ArrowLeft:-1, Home:'home', End:'end'};
+        if(keys[e.key] !== undefined){
+          e.preventDefault();
+          if(keys[e.key] === 'home') return activate(0);
+          if(keys[e.key] === 'end') return activate(tabs.length-1);
+          const next = (i + keys[e.key] + tabs.length) % tabs.length;
+          activate(next);
+        }
+      });
+    });
+  });
+
+  // Accessible Modal (using <dialog> for simplicity)
+  const openModal = document.getElementById('open-modal');
+  const dlg = document.getElementById('a11y-modal');
+  const closeModal = document.getElementById('close-modal');
+  if(openModal && dlg){
+    openModal.addEventListener('click', () => {
+      dlg.showModal();
+      dlg.querySelector('h2')?.focus();
+    });
+    closeModal?.addEventListener('click', ()=> dlg.close());
+    dlg.addEventListener('cancel', (e)=>{ e.preventDefault(); dlg.close(); });
+  }
+
+  // Live region example
+  const timeLive = document.getElementById('time-live');
+  if(timeLive){
+    setInterval(()=>{
+      const now = new Date();
+      timeLive.textContent = now.toLocaleTimeString();
+    }, 1000);
+  }
+});
+
+// Optional dyslexic-friendly font stack fallbacks
+const style = document.createElement('style');
+style.textContent = `
+  .dyslexic { font-family: Verdana, Tahoma, Trebuchet MS, Arial, sans-serif !important; letter-spacing: .02em; }
+`;
+document.head.appendChild(style);
+"""
+
+index_html = """
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acessibilidade na Web — Melhorando a Experiência do Usuário</title>
+  <meta name="description" content="Projeto prático com exemplos e boas práticas para construir interfaces web acessíveis.">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo principal</a>
+  <header role="banner">
+    <div class="container nav">
+      <a class="brand" href="index.html">
+        <img src="assets/logo.svg" alt="" width="28" height="28" aria-hidden="true">
+        <strong>Acesso para Todos</strong>
+      </a>
+      <nav aria-label="Principal">
+        <ul>
+          <li><a aria-current="page" href="index.html">Início</a></li>
+          <li><a href="examples.html">Exemplos</a></li>
+          <li><a href="checklist.html">Checklist</a></li>
+        </ul>
+      </nav>
+
+      <div class="tools" aria-label="Barra de acessibilidade">
+        <button id="btn-font-minus" type="button" title="Diminuir tamanho do texto" aria-label="Diminuir tamanho do texto">A-</button>
+        <button id="btn-font-plus" type="button" title="Aumentar tamanho do texto" aria-label="Aumentar tamanho do texto">A+</button>
+        <button id="btn-contrast" type="button" class="switch" aria-pressed="false" aria-label="Alternar alto contraste">
+          Alto Contraste
+        </button>
+        <button id="btn-dyslexic" type="button" class="switch" aria-pressed="false" aria-label="Alternar fonte mais legível">
+          Fonte legível
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo" class="container">
+    <section class="hero">
+      <div>
+        <h1>Acessibilidade na Web: melhorando a experiência do usuário</h1>
+        <p>Este projeto demonstra, na prática, como implementar navegação por teclado, elementos semânticos, ARIA, alto contraste, controles de fonte, componentes acessíveis e mais.</p>
+        <p>
+          <a class="card" href="https://www.w3.org/WAI/standards-guidelines/wcag/" target="_blank" rel="noopener" aria-label="Abrir WCAG em nova aba">Conheça as WCAG</a>
+        </p>
+        <p aria-live="polite">Hora local (atualiza automaticamente): <strong id="time-live">--:--:--</strong></p>
+
+        <div class="accordion" aria-label="Perguntas frequentes">
+          <h2>FAQ</h2>
+          <button aria-expanded="false" aria-controls="faq1">Por que a acessibilidade importa?</button>
+          <div id="faq1" class="panel" data-open="false">
+            <p>Inclusão, conformidade legal, melhor UX e SEO. Beneficia todas as pessoas, não apenas pessoas com deficiência.</p>
+          </div>
+          <button aria-expanded="false" aria-controls="faq2">O que são landmarks e semântica?</button>
+          <div id="faq2" class="panel" data-open="false">
+            <p>Estruturas como <code>&lt;header&gt;</code>, <code>&lt;nav&gt;</code>, <code>&lt;main&gt;</code> e <code>&lt;footer&gt;</code> ajudam tecnologias assistivas a compreender a página.</p>
+          </div>
+        </div>
+      </div>
+      <aside class="card" aria-label="Resumo do projeto">
+        <h2>O que você encontrará</h2>
+        <ul>
+          <li>Componentes acessíveis: acordeão, tabs e modal</li>
+          <li>Barra de ferramentas de acessibilidade (fonte/contraste)</li>
+          <li>Lista de verificação para seu próximo projeto</li>
+          <li>Boas práticas de semântica, foco e ARIA</li>
+        </ul>
+
+        <button id="open-modal" type="button">Abrir resumo em modal</button>
+        <dialog id="a11y-modal" class="modal" aria-labelledby="modal-title" aria-describedby="modal-desc">
+          <form method="dialog">
+            <h2 id="modal-title" tabindex="-1">Resumo rápido</h2>
+            <p id="modal-desc">Utilize semântica HTML, mantenha o foco visível, valide contraste, rotule formulários e garanta navegação por teclado.</p>
+            <div style="display:flex; gap:.5rem; justify-content:flex-end">
+              <button id="close-modal" value="close">Fechar</button>
+            </div>
+          </form>
+        </dialog>
+      </aside>
+    </section>
+
+    <hr aria-hidden="true" style="margin:2rem 0; opacity:.2">
+
+    <section>
+      <h2>Exemplos práticos</h2>
+      <div class="tabs" role="tablist" aria-label="Exemplos" aria-controls="tab-panels">
+        <button role="tab" aria-selected="true" id="tab-1" aria-controls="panel-1">Formulário</button>
+        <button role="tab" aria-selected="false" id="tab-2" aria-controls="panel-2" tabindex="-1">Tabela</button>
+        <button role="tab" aria-selected="false" id="tab-3" aria-controls="panel-3" tabindex="-1">Botões</button>
+      </div>
+      <div id="tab-panels" class="tab-panels">
+        <section id="panel-1" aria-labelledby="tab-1" aria-hidden="false">
+          <form class="card" aria-describedby="form-help">
+            <p id="form-help">Campos obrigatórios estão marcados com <span aria-hidden="true">*</span> e o atributo <code>required</code>.</p>
+            <label for="nome">Nome <span aria-hidden="true">*</span></label>
+            <input id="nome" name="nome" type="text" required>
+            <label for="email">E-mail <span aria-hidden="true">*</span></label>
+            <input id="email" name="email" type="email" required>
+            <label for="msg">Mensagem</label>
+            <textarea id="msg" name="msg" rows="4"></textarea>
+            <button type="submit">Enviar</button>
+          </form>
+        </section>
+        <section id="panel-2" aria-labelledby="tab-2" aria-hidden="true">
+          <div class="card" role="region" aria-label="Tabela de atalho de teclado">
+            <table>
+              <caption>Atalhos de teclado úteis</caption>
+              <thead>
+                <tr><th scope="col">Ação</th><th scope="col">Atalho</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Próximo controle</th><td><kbd>Tab</kbd></td></tr>
+                <tr><th scope="row">Controle anterior</th><td><kbd>Shift</kbd> + <kbd>Tab</kbd></td></tr>
+                <tr><th scope="row">Ativar botão</th><td><kbd>Enter</kbd> / <kbd>Space</kbd></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="panel-3" aria-labelledby="tab-3" aria-hidden="true">
+          <div class="card">
+            <p>Botões são elementos semânticos. Evite <code>&lt;div&gt;</code> com manipuladores de clique para ações.</p>
+            <button type="button">Botão acessível</button>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container" role="contentinfo">
+    <p>Feito com ❤️ para demonstrar acessibilidade na Web. Licença MIT.</p>
+  </footer>
+
+  <script src="assets/script.js"></script>
+</body>
+</html>
+"""
+
+examples_html = """
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exemplos Acessíveis — Acesso para Todos</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo principal</a>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28" aria-hidden="true"><strong>Acesso para Todos</strong></a>
+      <nav aria-label="Principal">
+        <ul>
+          <li><a href="index.html">Início</a></li>
+          <li><a aria-current="page" href="examples.html">Exemplos</a></li>
+          <li><a href="checklist.html">Checklist</a></li>
+        </ul>
+      </nav>
+      <div class="tools" aria-label="Barra de acessibilidade">
+        <button id="btn-font-minus" type="button" aria-label="Diminuir tamanho do texto">A-</button>
+        <button id="btn-font-plus" type="button" aria-label="Aumentar tamanho do texto">A+</button>
+        <button id="btn-contrast" type="button" class="switch" aria-label="Alternar alto contraste">Alto Contraste</button>
+        <button id="btn-dyslexic" type="button" class="switch" aria-label="Alternar fonte legível">Fonte legível</button>
+      </div>
+    </div>
+  </header>
+  <main id="conteudo" class="container">
+    <h1>Exemplos acessíveis</h1>
+    <p>Alguns padrões comuns implementados com semântica e ARIA corretos.</p>
+
+    <section class="card" aria-labelledby="acc-title">
+      <h2 id="acc-title">Acordeão (Accordion)</h2>
+      <div class="accordion">
+        <button aria-expanded="false" aria-controls="acc1">Título da seção 1</button>
+        <div id="acc1" class="panel" data-open="false">
+          <p>Conteúdo da seção 1. Este painel é alternado via JavaScript e reflete o estado em <code>aria-expanded</code>.</p>
+        </div>
+        <button aria-expanded="false" aria-controls="acc2">Título da seção 2</button>
+        <div id="acc2" class="panel" data-open="false">
+          <p>Conteúdo da seção 2.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="tabs-title">
+      <h2 id="tabs-title">Abas (Tabs)</h2>
+      <div class="tabs" role="tablist" aria-controls="example-panels">
+        <button role="tab" aria-selected="true" id="t1" aria-controls="p1">Primeira</button>
+        <button role="tab" aria-selected="false" id="t2" aria-controls="p2" tabindex="-1">Segunda</button>
+        <button role="tab" aria-selected="false" id="t3" aria-controls="p3" tabindex="-1">Terceira</button>
+      </div>
+      <div id="example-panels" class="tab-panels">
+        <section id="p1" aria-labelledby="t1" aria-hidden="false"><p>Painel 1</p></section>
+        <section id="p2" aria-labelledby="t2" aria-hidden="true"><p>Painel 2</p></section>
+        <section id="p3" aria-labelledby="t3" aria-hidden="true"><p>Painel 3</p></section>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Modal</h2>
+      <p>O modal usa o elemento <code>&lt;dialog&gt;</code> com fallback de foco.</p>
+      <button id="open-modal" type="button">Abrir modal</button>
+      <dialog id="a11y-modal" class="modal" aria-labelledby="modal-title" aria-describedby="modal-desc">
+        <form method="dialog">
+          <h2 id="modal-title" tabindex="-1">Exemplo de modal</h2>
+          <p id="modal-desc">Pressione <kbd>Esc</kbd> para fechar ou use o botão abaixo.</p>
+          <div style="display:flex; justify-content:flex-end">
+            <button id="close-modal" value="close">Fechar</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+
+  </main>
+  <footer class="container"><p>Exemplos acessíveis • MIT</p></footer>
+  <script src="assets/script.js"></script>
+</body>
+</html>
+"""
+
+checklist_html = """
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checklist de Acessibilidade — Acesso para Todos</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo principal</a>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="28" height="28" aria-hidden="true"><strong>Acesso para Todos</strong></a>
+      <nav aria-label="Principal">
+        <ul>
+          <li><a href="index.html">Início</a></li>
+          <li><a href="examples.html">Exemplos</a></li>
+          <li><a aria-current="page" href="checklist.html">Checklist</a></li>
+        </ul>
+      </nav>
+      <div class="tools" aria-label="Barra de acessibilidade">
+        <button id="btn-font-minus" type="button" aria-label="Diminuir tamanho do texto">A-</button>
+        <button id="btn-font-plus" type="button" aria-label="Aumentar tamanho do texto">A+</button>
+        <button id="btn-contrast" type="button" class="switch" aria-label="Alternar alto contraste">Alto Contraste</button>
+        <button id="btn-dyslexic" type="button" class="switch" aria-label="Alternar fonte legível">Fonte legível</button>
+      </div>
+    </div>
+  </header>
+  <main id="conteudo" class="container">
+    <h1>Checklist rápida</h1>
+    <p>Use esta lista para revisar seu projeto antes de publicar.</p>
+    <form class="card" aria-describedby="chk-help">
+      <p id="chk-help">Cada item contém um link para referência.</p>
+      <fieldset>
+        <legend>Estrutura & Navegação</legend>
+        <label><input type="checkbox"> Usa landmarks semânticos (<a href="https://www.w3.org/TR/WCAG21/#info-and-relationships" target="_blank" rel="noopener">WCAG 1.3</a>)</label><br>
+        <label><input type="checkbox"> Ordem de foco lógica (<a href="https://www.w3.org/TR/WCAG21/#meaningful-sequence" target="_blank" rel="noopener">WCAG 1.3.2</a>)</label><br>
+        <label><input type="checkbox"> Links descrevem destino (<a href="https://www.w3.org/TR/WCAG21/#link-purpose-in-context" target="_blank" rel="noopener">WCAG 2.4.4</a>)</label>
+      </fieldset>
+      <fieldset>
+        <legend>Percepção</legend>
+        <label><input type="checkbox"> Contraste de texto ≥ 4.5:1 (<a href="https://www.w3.org/TR/WCAG21/#contrast-minimum" target="_blank" rel="noopener">WCAG 1.4.3</a>)</label><br>
+        <label><input type="checkbox"> Não depende só de cor (<a href="https://www.w3.org/TR/WCAG21/#use-of-color" target="_blank" rel="noopener">WCAG 1.4.1</a>)</label><br>
+        <label><input type="checkbox"> Suporta reduzido movimento (<a href="https://www.w3.org/TR/WCAG21/#animation-from-interactions" target="_blank" rel="noopener">WCAG 2.3.3</a>)</label>
+      </fieldset>
+      <fieldset>
+        <legend>Interação</legend>
+        <label><input type="checkbox"> Foco sempre visível (<a href="https://www.w3.org/TR/WCAG22/#focus-visible" target="_blank" rel="noopener">WCAG 2.4.7</a>)</label><br>
+        <label><input type="checkbox"> Componentes operáveis por teclado (<a href="https://www.w3.org/TR/WCAG21/#keyboard" target="_blank" rel="noopener">WCAG 2.1.1</a>)</label><br>
+        <label><input type="checkbox"> Áreas de clique adequadas (<a href="https://www.w3.org/TR/WCAG22/#target-size" target="_blank" rel="noopener">WCAG 2.5.8</a>)</label>
+      </fieldset>
+      <fieldset>
+        <legend>Formulários</legend>
+        <label><input type="checkbox"> Todo controle possui <code>&lt;label&gt;</code> (<a href="https://www.w3.org/TR/WCAG21/#labels-or-instructions" target="_blank" rel="noopener">WCAG 3.3.2</a>)</label><br>
+        <label><input type="checkbox"> Erros claros e sugestões (<a href="https://www.w3.org/TR/WCAG21/#error-suggestion" target="_blank" rel="noopener">WCAG 3.3.3</a>)</label>
+      </fieldset>
+    </form>
+  </main>
+  <footer class="container"><p>Checklist • MIT</p></footer>
+  <script src="assets/script.js"></script>
+</body>
+</html>
+"""
+
+readme_md = """
+# Acesso para Todos — Acessibilidade na Web
+
+Projeto estático exemplificando boas práticas de acessibilidade para melhorar a experiência do usuário.
+
+## 🎯 Objetivos
+- Demonstrar **semântica HTML**, **landmarks**, **foco visível**, **navegação por teclado** e **ARIA**.
+- Incluir uma **barra de acessibilidade** (controle de fonte, alto contraste e fonte mais legível).
+- Expor **componentes acessíveis**: acordeão, abas (tabs) e modal.
+- Disponibilizar **checklist** baseada em WCAG 2.1/2.2.
+
+## 📂 Estrutura
